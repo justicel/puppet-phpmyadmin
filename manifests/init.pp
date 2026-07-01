@@ -42,6 +42,7 @@ class phpmyadmin (
   #Variable validations
   validate_bool($enabled)
   validate_bool($manage_apache)
+  validate_bool($manage_config)
   validate_array($ip_access_ranges)
   validate_bool($preseed_package)
   validate_string($package_name)
@@ -58,21 +59,28 @@ class phpmyadmin (
     include ::apache::mod::php
   }
 
-  if $manage_config == true {
-    $enabledt = str2bool($enabled)
-    #Define present/absent for enabled state (true/false)
-    $state_select = $enabledt ? {
-      true    => 'present',
-      default => 'absent',
-    }
+  #Convert the enabled flag into a present/absent package state. This is
+  #computed unconditionally (independent of $manage_config) so that
+  #$state_select is always defined before ensure_packages() consumes it below.
+  #It previously lived inside the `if $manage_config` block, so a
+  #`manage_config => false` run left $state_select undef and the package
+  #unmanaged -- the use-before-declare / conditional-scope bug reported in
+  #GH #45, and the "defaults do not work" symptom in GH #46.
+  $enabledt = str2bool($enabled)
+  #Define present/absent for enabled state (true/false)
+  $state_select = $enabledt ? {
+    true    => 'present',
+    default => 'absent',
   }
 
-  #Default/basic apache config file for phpMyAdmin
-  file { $apache_default_config:
-    ensure  => present,
-    content => template('phpmyadmin/phpMyAdmin.conf.erb'),
-    require => Package[$package_name],
-    notify  => Service[$apache_name],
+  if $manage_config == true {
+    #Default/basic apache config file for phpMyAdmin
+    file { $apache_default_config:
+      ensure  => present,
+      content => template('phpmyadmin/phpMyAdmin.conf.erb'),
+      require => Package[$package_name],
+      notify  => Service[$apache_name],
+    }
   }
 
   if $preseed_package {
